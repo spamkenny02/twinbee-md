@@ -118,14 +118,14 @@ static bool logo(void)
     return FALSE;
 }
 
-bool titleMusicOn;
+bool titleMusicStarted;
 
 void INTRO_run(void)
 {
     VDP_setWindowVPos(FALSE, 0);
     VDP_setHorizontalScroll(BG_B, 0); VDP_setVerticalScroll(BG_B, 0);
     if (logo()) goto out;
-    INTRO_replay();
+    if (INTRO_replay()) MUS_stop();
 out:
     VDP_setPlaneSize(64, 32, TRUE);
     VDP_clearPlane(BG_A, TRUE); VDP_clearPlane(BG_B, TRUE);

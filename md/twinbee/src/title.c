@@ -35,8 +35,9 @@ static void titleEnter(void)
     VDP_setHorizontalScroll(BG_B, 0); VDP_setVerticalScroll(BG_B, 0);
     SYS_doVBlankProcess();
     PAL_setColors(0, title_pal, 64, CPU);
+    // Après le vol, le thème ne redémarre pas, même si START l'a coupé.
     // la musique du titre démarre pendant l'intro sur la PCE : ne pas la relancer au retour d'OPTION
-    if (titleMusicOn) { titleMusicOn = FALSE; musicDone = TRUE; }
+    if (titleMusicStarted) { titleMusicStarted = FALSE; musicDone = TRUE; }
     else if (!musicDone) { MUS_playOnce(MUS_TITLE); musicDone = TRUE; }
     // le menu partage la palette 0 : indice 1 = noir, 2 = cyan clair (voir title_pal.h)
     sCursor = SPR_addSprite(&title_cursor, TM_CURSOR_X, TM_CURSOR_Y, TILE_ATTR(PAL0, FALSE, FALSE, FALSE));
