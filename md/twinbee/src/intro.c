@@ -19,36 +19,18 @@ static void logoRows(const Image *img, u16 from, u16 to)
         VDP_setTileMapEx(BG_B, img->tilemap, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, r, 0, r, 32, 1, CPU);
 }
 
-static bool wait(u16 n, u16 *prev)
-{
-    while (n--)
-    {
-        const u16 joy = JOY_readJoypad(JOY_1);
-        if ((joy & BUTTON_START) && !(*prev & BUTTON_START)) return TRUE;
-        *prev = joy;
-        SYS_doVBlankProcess();
-    }
-    return FALSE;
-}
-
 static u32 kt0;
-static bool waitTo(u16 target, u16 *prev)                          // attend l'image logo "target" (temps reel : vtimer), comme sur la PCE
+static void waitTo(u16 target)
 {
-    while ((u16) (vtimer - kt0) < target)
-    {
-        const u16 joy = JOY_readJoypad(JOY_1);
-        if ((joy & BUTTON_START) && !(*prev & BUTTON_START)) return TRUE;
-        *prev = joy;
-        SYS_doVBlankProcess();
-    }
-    return FALSE;
+    // Le logo Konami se déroule jusqu'au bout, comme sur PC Engine.
+    while ((u16) (vtimer - kt0) < target) SYS_doVBlankProcess();
 }
 
-static bool logo(void)
+static void logo(void)
 {
     static const u32 blackTile[8] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
     const u16 LT = TILE_USER_INDEX + 400;                           // tuiles du trait : 0-7 = profil 3 lignes (largeur 1-8), 8 = 5 lignes, 9 = 7 lignes, 10 = 8 lignes, 11 = noir opaque
-    u16 prev = JOY_readJoypad(JOY_1), shown = 0, i, f;
+    u16 shown = 0, i, f;
     Sprite* sp;
     VDP_setPlaneSize(64, 64, TRUE);
     kt0 = vtimer;
@@ -63,7 +45,7 @@ static bool logo(void)
     PAL_setPalette(PAL2, intro_spark.palette->data, CPU);
     // PCE : image 12 a 54, un trait bleu (y 10-12) s'etire de gauche a droite (8 px / image) avec un eclat a sa pointe, puis il s'epaissit vers le haut
     // (5, 7, 8 lignes) ; des l'image 55 il descend de 2 px / image en revelant le contour (opaque dessous)
-    if (waitTo(12, &prev)) return TRUE;
+    waitTo(12);
     sp = SPR_addSprite(&intro_spark, 0, 0, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
     for (f = 12; f < 55; f++)
     {
@@ -76,7 +58,7 @@ static bool logo(void)
             else { SPR_setFrame(sp, f - 12); SPR_setPosition(sp, kon_spk_x0[f - 12] * 8, 0); }
         }
         SPR_update();
-        if (waitTo(f + 1, &prev)) { if (sp) SPR_releaseSprite(sp); SPR_update(); return TRUE; }
+        waitTo(f + 1);
     }
     if (sp) SPR_releaseSprite(sp);
     SPR_update();
@@ -90,11 +72,11 @@ static bool logo(void)
             if (top >= 224) break;
             if (rows > shown) { logoRows(&intro_kout, shown, rows > 28 ? 28 : rows); shown = rows; }
             VDP_setVerticalScroll(BG_A, -top);
-            if (waitTo(f + 1, &prev)) return TRUE;
+            waitTo(f + 1);
         }
     }
     VDP_clearPlane(BG_A, TRUE); VDP_setVerticalScroll(BG_A, 0);
-    if (waitTo(170, &prev)) return TRUE;
+    waitTo(170);
     MUS_playNow(MUS_KONAMI);                                         // PCE : jingle de boot (son 0B) lance a l'image 170                                // PCE : le logo en couleur apparait d'un coup a l'image 170
     {   // image 170 : BG de la PCE tel quel (4 palettes), puis rejeu exact des changements de palette (scintillement, fond blanc)
         u16 x, y, f, k = 0;
@@ -109,13 +91,27 @@ static bool logo(void)
         PAL_setColors(0, kon_pal, 64, CPU);
         for (f = 1; f < 80; f++)
         {
-            if (waitTo(170 + f, &prev)) return TRUE;
+            waitTo(170 + f);
             while (k < KON_NTL && kon_tl[k][0] == f) { PAL_setColor(kon_tl[k][1], kon_tl[k][2]); k++; }
         }
     }
-    if (waitTo(490, &prev)) return TRUE;                              // maintien jusqu'a l'image 490, puis fondu au noir (490-526)
+    waitTo(490);                              // maintien jusqu'a l'image 490, puis fondu au noir (490-526)
     PAL_fadeOut(0, 15, 36, FALSE);
-    return FALSE;
+}
+
+void INTRO_customs(void)
+{
+    VDP_clearPlane(BG_B, TRUE);
+    PAL_setColors(0, palette_black, 64, CPU);
+    VDP_setBackgroundColor(0);
+    VDP_drawImageEx(BG_B, &customs_logo, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 2, FALSE, TRUE);
+    SYS_doVBlankProcess();
+    PAL_fadeIn(0, 15, customs_logo.palette->data, 18, FALSE);
+    u16 frames = MUS_customsCue() + 8;
+    while (frames--) SYS_doVBlankProcess();
+    PAL_fadeOut(0, 15, 18, FALSE);
+    MUS_stop();
+    VDP_clearPlane(BG_B, TRUE);
 }
 
 bool titleMusicStarted;
@@ -124,9 +120,8 @@ void INTRO_run(void)
 {
     VDP_setWindowVPos(FALSE, 0);
     VDP_setHorizontalScroll(BG_B, 0); VDP_setVerticalScroll(BG_B, 0);
-    if (logo()) goto out;
+    logo();
     if (INTRO_replay()) MUS_stop();
-out:
     VDP_setPlaneSize(64, 32, TRUE);
     VDP_clearPlane(BG_A, TRUE); VDP_clearPlane(BG_B, TRUE);
     PAL_setColors(0, palette_black, 64, CPU);

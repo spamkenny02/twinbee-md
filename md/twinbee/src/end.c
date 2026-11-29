@@ -273,6 +273,7 @@ void ENDING_run(void)
             SYS_doVBlankProcess();
             loadScene(&scenes[sc]);
             sprStart(&sinfo[sc]);
+            if (sc == 0) MUS_endingCue();
         }
         updateMap(&scenes[sc], f);
         scroll(f, &bx, &by);
@@ -290,6 +291,7 @@ void ENDING_run(void)
         prev = joy;
         SYS_doVBlankProcess();
     }
+    MUS_stop();
     sprStop(); SPR_reset(); SPR_update();
     PAL_setColors(0, palette_black, 64, CPU);
     SYS_doVBlankProcess();

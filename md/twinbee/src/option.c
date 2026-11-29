@@ -64,16 +64,12 @@ static const u8 optSoundId[0x3F] = {
 };
 
 // Joue l'entrée courante (touche I sur PCE = B sur MD, A accepté aussi).
-// Les 46 bruitages référencés par la table sont portés (SFX_playPce) ; restent muettes
-// les valeurs qui pointent vers une piste absente des 12 converties (97, 9D) et 3C,
-// silencieux sur PCE.
 static void soundTestPlay(void)
 {
     const u8 id = optSoundId[optSound];
     if (id == 0x3E)                     // arrêt du driver PCE : coupe musique et bruitages
     {
         MUS_stop();
-        XGM2_stopPCM(SOUND_PCM_CH2); XGM2_stopPCM(SOUND_PCM_CH3);
         return;
     }
     if (id < 0x4D) { SFX_playPce(id); return; }
@@ -104,10 +100,56 @@ static void refreshValues(void)
     SPR_setDefinition(sSound, hexDef[optSound & 0xF]);
 }
 
+// Décalages du cycle observé en OPTION sur PC Engine : petits bonds, puis chute des cloches.
+static void animateCast(Sprite* const cast[5], u16 frame)
+{
+    static const u8 fastJump[] = { 0, 0, 8, 24, 8, 0, 0, 0, 8 };
+    static const u8 fastBell[] = { 115, 119, 132, 139, 132, 124, 115, 124, 132 };
+    static const u8 jump[] = { 24, 8, 0, 0, 0, 8 };
+    static const u8 bell[] = { 139, 132, 124, 115, 124, 132 };
+    static const u8 fallingBell[] = { 124, 133, 140, 149, 156 };
+    static const u8 guestPose[][2] = {
+        { 0, 124 }, { 6, 132 }, { 9, 140 }, { 12, 148 }, { 15, 156 },
+        { 18, 164 }, { 21, 172 }, { 24, 180 }, { 32, 172 }, { 37, 164 },
+        { 42, 156 }, { 47, 164 }, { 52, 172 }, { 57, 180 }, { 62, 172 },
+        { 67, 164 }, { 72, 156 }, { 77, 164 }, { 82, 172 }, { 87, 180 },
+        { 92, 172 }, { 97, 164 }, { 102, 156 }, { 107, 180 }, { 132, 185 },
+    };
+    const u16 beat = frame < 27 ? frame / 3 : ((frame - 27) / 5) % 6;
+    const u16 fall = frame >= 107 && frame < 132 ? (frame - 107) / 5 : 0;
+    const s16 lift = frame < 27 ? fastJump[beat] : frame < 107 ? jump[beat] : 0;
+    const s16 bellY = frame < 27 ? fastBell[beat] : frame < 107 ? bell[beat] : fallingBell[fall];
+    u16 pose = 0, i;
+
+    while (pose + 1 < sizeof(guestPose) / sizeof(guestPose[0]) && guestPose[pose + 1][0] <= frame) pose++;
+    if (cast[2])
+    {
+        SPR_setPosition(cast[2], 120, guestPose[pose][1]);
+        SPR_setFrame(cast[2], frame >= 132 ? 1 : 0);
+    }
+    for (i = 0; i < 2; i++)
+    {
+        const s16 offset = 112 * i;
+        if (cast[i])
+        {
+            SPR_setPosition(cast[i], 48 + offset, 164 - lift);
+            SPR_setFrame(cast[i], frame >= 107 ? 1 : 0);
+        }
+        if (cast[3 + i])
+        {
+            SPR_setPosition(cast[3 + i], 64 + offset, bellY);
+            SPR_setHFlip(cast[3 + i], frame < 107 ? beat & 1 : fall & 1);
+            SPR_setVisibility(cast[3 + i], frame < 132 ? VISIBLE : HIDDEN);
+        }
+    }
+}
+
 void OPTION_run(void)
 {
     u16 prev = 0, prev2 = 0;
     u8 sel = 0;
+    u16 frame = 0, i;
+    Sprite* cast[5];
 
     VDP_setWindowVPos(FALSE, 0);
     VDP_clearPlane(BG_A, TRUE); VDP_clearPlane(BG_B, TRUE); VDP_clearPlane(WINDOW, TRUE);
@@ -126,6 +168,12 @@ void OPTION_run(void)
     sSoundT = SPR_addSprite(hexDef[optSound >> 4], OPT_SOUND_T_X, OPT_SOUND_Y, TILE_ATTR(PAL0, FALSE, FALSE, FALSE));
     sSound = SPR_addSprite(hexDef[optSound & 0xF], OPT_SOUND_X, OPT_SOUND_Y, TILE_ATTR(PAL0, FALSE, FALSE, FALSE));
     refreshValues();
+    cast[0] = SPR_addSprite(&opt_twinbee, 48, 164, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
+    cast[1] = SPR_addSprite(&opt_winbee, 160, 164, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
+    cast[2] = SPR_addSprite(&opt_guest, 120, 164, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
+    cast[3] = SPR_addSprite(&opt_bell, 64, 124, TILE_ATTR(PAL0, FALSE, FALSE, FALSE));
+    cast[4] = SPR_addSprite(&opt_bell, 176, 124, TILE_ATTR(PAL0, FALSE, FALSE, FALSE));
+    for (i = 0; i < 5; i++) if (cast[i]) SPR_setDepth(cast[i], i < 3 ? 1 : 0);
 
     prev = JOY_readJoypad(JOY_1); prev2 = JOY_readJoypad(JOY_2);     // ignore une touche deja tenue
     while (TRUE)
@@ -164,6 +212,8 @@ void OPTION_run(void)
         if (sel == 3 && (joy & (BUTTON_A | BUTTON_B)) && !(prev & (BUTTON_A | BUTTON_B)))
             soundTestPlay();
         prev = joy; prev2 = joy2;
+        animateCast(cast, frame);
+        if (++frame == 212) frame = 0;
         SPR_update();
         SYS_doVBlankProcess();
     }
@@ -171,8 +221,10 @@ void OPTION_run(void)
     SPR_releaseSprite(sCursor);
     SPR_releaseSprite(sRank); SPR_releaseSprite(sCredit); SPR_releaseSprite(sPlayer);
     SPR_releaseSprite(sSoundT); SPR_releaseSprite(sSound);
+    for (i = 0; i < 5; i++) if (cast[i]) SPR_releaseSprite(cast[i]);
     SPR_update();
     MUS_stop();                                     // coupe une piste lancée par le test de son
+    SFX_releaseOptionBuffer();
     VDP_clearPlane(BG_A, TRUE); VDP_clearPlane(BG_B, TRUE);
     PAL_setColors(0, palette_black, 64, CPU);
     SYS_doVBlankProcess();

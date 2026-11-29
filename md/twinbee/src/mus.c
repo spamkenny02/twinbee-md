@@ -1,147 +1,181 @@
 #include "mus.h"
 #include "stage.h"
-#include "music.h"        // généré par rescomp (res/music.res) : mus_all
-#include "sfx.h"          // généré par rescomp (res/sfx.res)
+#include "music.h"
+#include "sfx.h"
+#include "ra.h"
 
-// frame de stage (PCE : frame - origine du stage) à laquelle le pilote d'origine lance le thème / le thème du boss
+// Images de lancement des thèmes des stages et de leurs boss.
 static const s16 mStart[6] = { 0, 60, 53, 62, 59, 66 };
 static const s16 mBoss[6] = { 14620, 11815, 15084, 9889, 9211, 8933 };
 static const u8 mBossTrack[6] = { MUS_BOSS_A, MUS_BOSS_A, MUS_BOSS_B, MUS_BOSS_B, MUS_BOSS_A, MUS_BOSS_6 };
 
-void MUS_init(void) { XGM2_loadDriver(TRUE); XGM2_load(mus_all); }
-
-// loop = -1 : bouclage sans fin ; 0 : une seule lecture puis arrêt du pilote (XGM2_setLoopNumber)
-static void musPlay(u16 track, s8 loop)
+// Chaque piste a sa propre banque PCM, pour éviter la limite du pack multi-pistes.
+static const u8* const tracks[MUS_COUNT] =
 {
-    XGM2_stop();
-    SYS_doVBlankProcess(); SYS_doVBlankProcess();
-    XGM2_setLoopNumber(loop);
-    XGM2_load(mus_all);
-    XGM2_playTrack(track);
-}
+    [MUS_TITLE] = music_title,
+    [MUS_STAGE1] = music_stage1, [MUS_STAGE2] = music_stage2, [MUS_STAGE3] = music_stage3,
+    [MUS_STAGE4] = music_stage4, [MUS_STAGE5] = music_stage5, [MUS_STAGE6] = music_stage6,
+    [MUS_BOSS_A] = music_boss_a, [MUS_BOSS_B] = music_boss_b, [MUS_BOSS_6] = music_boss_6,
+    [MUS_CLEAR] = music_clear, [MUS_GAMEOVER] = music_gameover, [MUS_KONAMI] = music_konami,
+    [MUS_STORY] = music_story, [MUS_ENDING] = music_ending,
+};
 
-void MUS_play(u16 track) { musPlay(track, -1); }
-void MUS_playOnce(u16 track) { musPlay(track, 0); }
-// jingle de boot : piste deja chargee (MUS_init), on la lance sans couper le pilote
-void MUS_playNow(u16 track) { XGM2_setLoopNumber(0); XGM2_playTrack(track); }
-void MUS_stop(void) { XGM2_stop(); }
+void MUS_init(void) { XGM2_loadDriver(TRUE); }
 
-// Musique de la scene de la princesse : sur PCE c'est une piece dediee de 15,7 s (non bouclee,
-// fondu de fin) absente des 12 pistes PSG converties. On rejoue donc la sortie PCM de la PCE
-// (analysis/mk_story_audio.py), sur le canal PCM 2 (aucune musique pendant la scene).
-//
-// La sortie PCM passe par le DAC, c'est-a-dire le canal FM 6 : si la piste musicale qui precedait
-// a laisse le pan de ce canal a droite (0x40), le PCM n'est audible qu'a droite (mesure : L -19 dB
-// par rapport a R apres l'arret du theme du titre). On force donc le pan centre avant un long PCM.
-static void pcmCenter(void)
+// Le DAC partage le canal FM 6. Le couper à la sortie évite une queue PCM
+// audible pendant que le Z80 termine ses tampons.
+static void setDacEnabled(bool enabled)
 {
-    // le YM2612 est dans l'espace du Z80 : il faut lui prendre le bus pour ecrire le registre
-    // (le pilote XGM2 y accede en permanence pour le DAC).
+    static bool dacEnabled;
+    if (enabled == dacEnabled) return;
+    dacEnabled = enabled;
     Z80_requestBus(TRUE);
-    YM2612_writeReg(1, 0xB6, 0xC0);
+    YM2612_writeReg(1, 0xB6, enabled ? 0xC0 : 0);
+    YM2612_writeReg(0, 0x2B, enabled ? 0x80 : 0);
     Z80_releaseBus();
 }
 
-void MUS_storyCue(void)
+static void playTrack(u16 track, s8 loops)
 {
-    pcmCenter();
-    XGM2_playPCMEx(sfx_story, sizeof(sfx_story), SOUND_PCM_CH2, 4, FALSE, FALSE);
+    XGM2_stopPCM(SOUND_PCM_CH1);
+    setDacEnabled(TRUE);
+    XGM2_setLoopNumber(loops);
+    XGM2_play(tracks[track]);
 }
 
-void MUS_storyCueStop(void) { XGM2_stopPCM(SOUND_PCM_CH2); }
-
-void MUS_saynCue(void)
+static void switchTrack(u16 track, s8 loops)
 {
-    pcmCenter();
-    XGM2_playPCMEx(sfx_sayn, sizeof(sfx_sayn), SOUND_PCM_CH2, 4, FALSE, FALSE);
+    MUS_stop();
+    SYS_doVBlankProcess();
+    SYS_doVBlankProcess();
+    playTrack(track, loops);
 }
 
-void MUS_saynCueStop(void) { XGM2_stopPCM(SOUND_PCM_CH2); }
+void MUS_play(u16 track) { switchTrack(track, -1); }
+void MUS_playOnce(u16 track) { switchTrack(track, 0); }
+void MUS_playNow(u16 track) { playTrack(track, 0); }
+void MUS_stop(void)
+{
+    XGM2_stop();
+    XGM2_stopPCM(SOUND_PCM_CH1);
+    XGM2_stopPCM(SOUND_PCM_CH2);
+    XGM2_stopPCM(SOUND_PCM_CH3);
+    setDacEnabled(FALSE);
+}
 
 void MUS_stageUpdate(s16 frame)
 {
-    const u16 s = stageNo - 1;
-    if (frame == mStart[s]) { XGM2_setLoopNumber(-1); XGM2_playTrack(MUS_STAGE1 + s); }
-    else if (frame == mBoss[s]) { XGM2_setLoopNumber(-1); XGM2_playTrack(mBossTrack[s]); }
+    const u16 stage = stageNo - 1;
+    if (frame == mStart[stage]) playTrack(MUS_STAGE1 + stage, -1);
+    else if (frame == mBoss[stage]) playTrack(mBossTrack[stage], -1);
 }
+
+void MUS_storyCue(void) { MUS_playNow(MUS_STORY); }
+void MUS_storyCueStop(void) { MUS_stop(); }
+void MUS_endingCue(void) { playTrack(MUS_ENDING, -1); }
+
+u16 MUS_customsCue(void)
+{
+    const u16 rate = 13300;
+    const u16 refresh = IS_PAL_SYSTEM ? 50 : 60;
+    setDacEnabled(TRUE);
+    XGM2_playPCMEx(customs_voice, sizeof(customs_voice), SOUND_PCM_CH2, 4, FALSE, FALSE);
+    return (sizeof(customs_voice) * refresh + rate - 1) / rate;
+}
+
+// Le pack ne contient pas le morceau propre à la saynète.
+void MUS_saynCue(void) {}
+void MUS_saynCueStop(void) {}
+
+typedef struct
+{
+    const u8* sample;
+    u16 length;
+    u16 packedLength;
+    bool halfRate;
+} Effect;
+
+#define OPTION_PCM_CAPACITY 19968
+static void* optionPcmBuffer;
+
+// Ressources PCM préparées à partir des VGM du pack.
+static const Effect effects[0x41] =
+{
+#define SFX_SAMPLE(code, half) [0x##code] = { sfx_pack_##code, sizeof(sfx_pack_##code), 0, half }
+#define SFX_PACKED(code, size, packed) [0x##code] = { sfx_z_##code, size, packed, TRUE }
+#include "sfx_pack.h"
+#undef SFX_PACKED
+#undef SFX_SAMPLE
+};
+
+static void stopOptionPcm(void)
+{
+    XGM2_stopPCM(SOUND_PCM_CH3);
+    SYS_doVBlankProcess();
+    while (XGM2_isPlayingPCM(SOUND_PCM_CH3_MSK)) SYS_doVBlankProcess();
+}
+
+void SFX_releaseOptionBuffer(void)
+{
+    if (!optionPcmBuffer) return;
+    stopOptionPcm();
+    MEM_free(optionPcmBuffer);
+    optionPcmBuffer = NULL;
+}
+
+static void playEffect(u16 id, SoundPCMChannel channel, u8 priority)
+{
+    if (id >= sizeof(effects) / sizeof(effects[0])) return;
+    const Effect* effect = &effects[id];
+    const u8* sample = effect->sample;
+    if (!sample) return;
+    if (effect->packedLength)
+    {
+        // Seuls des effets du test sonore passent par ce tampon temporaire.
+        if (effect->length > OPTION_PCM_CAPACITY) return;
+        if (optionPcmBuffer) stopOptionPcm();
+        else optionPcmBuffer = MEM_alloc(OPTION_PCM_CAPACITY + 255);
+        if (!optionPcmBuffer) return;
+        u8* const decoded = (u8*) (((u32) optionPcmBuffer + 255) & ~255UL);
+        RA_unz(sample, sample + effect->packedLength, decoded);
+        sample = decoded;
+    }
+    setDacEnabled(TRUE);
+    XGM2_playPCMEx(sample, effect->length, channel, priority, effect->halfRate, FALSE);
+}
+
+typedef struct
+{
+    u8 packId, channel, priority;
+} GameEffect;
 
 void SFX_play(u16 id)
 {
-    switch (id)
+    static const GameEffect gameEffects[] =
     {
-        case SFX_SHOT:    XGM2_playPCMEx(sfx_17, sizeof(sfx_17), SOUND_PCM_CH2, 1, FALSE, FALSE); break;
-        case SFX_BOOM:    XGM2_playPCMEx(sfx_1B, sizeof(sfx_1B), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case SFX_BELLHIT: XGM2_playPCMEx(sfx_1A, sizeof(sfx_1A), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case SFX_BELLGET: XGM2_playPCMEx(sfx_19, sizeof(sfx_19), SOUND_PCM_CH3, 3, FALSE, FALSE); break;
-        case SFX_DEATH1:  XGM2_playPCMEx(sfx_2F, sizeof(sfx_2F), SOUND_PCM_CH2, 3, FALSE, FALSE); break;
-        case SFX_FALL:    XGM2_playPCMEx(sfx_05, sizeof(sfx_05), SOUND_PCM_CH3, 3, FALSE, FALSE); break;
-        case SFX_RESP1:   XGM2_playPCMEx(sfx_31, sizeof(sfx_31), SOUND_PCM_CH2, 3, FALSE, FALSE); break;
-        case SFX_RESP2:   XGM2_playPCMEx(sfx_08, sizeof(sfx_08), SOUND_PCM_CH3, 3, FALSE, FALSE); break;
-        case SFX_BOMB:    XGM2_playPCMEx(sfx_18, sizeof(sfx_18), SOUND_PCM_CH2, 2, FALSE, FALSE); break;
-        case SFX_BIG:     XGM2_playPCMEx(sfx_1D, sizeof(sfx_1D), SOUND_PCM_CH3, 3, FALSE, FALSE); break;
-        case SFX_BHIT:    XGM2_playPCMEx(sfx_1F, sizeof(sfx_1F), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case SFX_BHIT2:   XGM2_playPCMEx(sfx_35, sizeof(sfx_35), SOUND_PCM_CH3, 2, TRUE, FALSE); break;
-        case SFX_BDEAD:   XGM2_playPCMEx(sfx_34, sizeof(sfx_34), SOUND_PCM_CH3, 3, TRUE, FALSE); break;
-        case SFX_BXPL:    XGM2_playPCMEx(sfx_40, sizeof(sfx_40), SOUND_PCM_CH3, 3, FALSE, FALSE); break;
-        case SFX_POWER:   XGM2_playPCMEx(sfx_28, sizeof(sfx_28), SOUND_PCM_CH3, 3, FALSE, FALSE); break;
-        case SFX_CURSOR:  XGM2_playPCMEx(sfx_cursor, sizeof(sfx_cursor), SOUND_PCM_CH2, 2, FALSE, FALSE); break;
-        case SFX_SELECT:  pcmCenter();
-                          XGM2_playPCMEx(sfx_start, sizeof(sfx_start), SOUND_PCM_CH2, 3, FALSE, FALSE); break;
-    }
+        [SFX_SHOT]    = { 0x17, SOUND_PCM_CH2, 1 },
+        [SFX_BOOM]    = { 0x1B, SOUND_PCM_CH3, 2 },
+        [SFX_BELLHIT] = { 0x1A, SOUND_PCM_CH3, 2 },
+        [SFX_BELLGET] = { 0x19, SOUND_PCM_CH3, 3 },
+        [SFX_POWER]   = { 0x28, SOUND_PCM_CH3, 3 },
+        [SFX_DEATH1]  = { 0x2F, SOUND_PCM_CH2, 3 },
+        [SFX_FALL]    = { 0x05, SOUND_PCM_CH3, 3 },
+        [SFX_RESP1]   = { 0x31, SOUND_PCM_CH2, 3 },
+        [SFX_RESP2]   = { 0x08, SOUND_PCM_CH3, 3 },
+        [SFX_BOMB]    = { 0x18, SOUND_PCM_CH2, 2 },
+        [SFX_BIG]     = { 0x1D, SOUND_PCM_CH3, 3 },
+        [SFX_BHIT]    = { 0x1F, SOUND_PCM_CH3, 2 },
+        [SFX_BHIT2]   = { 0x35, SOUND_PCM_CH3, 2 },
+        [SFX_BDEAD]   = { 0x34, SOUND_PCM_CH3, 3 },
+        [SFX_BXPL]    = { 0x40, SOUND_PCM_CH3, 3 },
+    };
+    if (id >= sizeof(gameEffects) / sizeof(gameEffects[0])) return;
+    const GameEffect* effect = &gameEffects[id];
+    playEffect(effect->packId, effect->channel, effect->priority);
 }
 
-// Test de son de l'ecran OPTION : joue l'ID du driver PCE (table  de la ROM).
-// Les 15 bruitages de jeu gardent leur canal/priorite ; les autres, absents du jeu,
-// passent sur le canal PCM 3 avec une priorite basse.
 void SFX_playPce(u16 id)
 {
-    switch (id)
-    {
-        case 0x01: XGM2_playPCMEx(sfx_01, sizeof(sfx_01), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x02: XGM2_playPCMEx(sfx_02, sizeof(sfx_02), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x03: XGM2_playPCMEx(sfx_03, sizeof(sfx_03), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x04: XGM2_playPCMEx(sfx_04, sizeof(sfx_04), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x05: SFX_play(SFX_FALL); break;
-        case 0x06: XGM2_playPCMEx(sfx_06, sizeof(sfx_06), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x07: XGM2_playPCMEx(sfx_07, sizeof(sfx_07), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x08: SFX_play(SFX_RESP2); break;
-        case 0x0A: XGM2_playPCMEx(sfx_0A, sizeof(sfx_0A), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x0B: XGM2_playPCMEx(sfx_0B, sizeof(sfx_0B), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x11: XGM2_playPCMEx(sfx_11, sizeof(sfx_11), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x17: SFX_play(SFX_SHOT); break;
-        case 0x18: SFX_play(SFX_BOMB); break;
-        case 0x19: SFX_play(SFX_BELLGET); break;
-        case 0x1A: SFX_play(SFX_BELLHIT); break;
-        case 0x1B: SFX_play(SFX_BOOM); break;
-        case 0x1C: XGM2_playPCMEx(sfx_1C, sizeof(sfx_1C), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x1D: SFX_play(SFX_BIG); break;
-        case 0x1E: XGM2_playPCMEx(sfx_1E, sizeof(sfx_1E), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x1F: SFX_play(SFX_BHIT); break;
-        case 0x20: XGM2_playPCMEx(sfx_20, sizeof(sfx_20), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x21: XGM2_playPCMEx(sfx_21, sizeof(sfx_21), SOUND_PCM_CH3, 2, TRUE, FALSE); break;
-        case 0x22: XGM2_playPCMEx(sfx_22, sizeof(sfx_22), SOUND_PCM_CH3, 2, TRUE, FALSE); break;
-        case 0x23: XGM2_playPCMEx(sfx_23, sizeof(sfx_23), SOUND_PCM_CH3, 2, TRUE, FALSE); break;
-        case 0x24: XGM2_playPCMEx(sfx_24, sizeof(sfx_24), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x26: XGM2_playPCMEx(sfx_26, sizeof(sfx_26), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x28: SFX_play(SFX_POWER); break;
-        case 0x29: XGM2_playPCMEx(sfx_29, sizeof(sfx_29), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x2B: XGM2_playPCMEx(sfx_2B, sizeof(sfx_2B), SOUND_PCM_CH3, 2, TRUE, FALSE); break;
-        case 0x2C: XGM2_playPCMEx(sfx_2C, sizeof(sfx_2C), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x2D: XGM2_playPCMEx(sfx_2D, sizeof(sfx_2D), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x2E: XGM2_playPCMEx(sfx_2E, sizeof(sfx_2E), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x2F: SFX_play(SFX_DEATH1); break;
-        case 0x31: SFX_play(SFX_RESP1); break;
-        case 0x32: XGM2_playPCMEx(sfx_32, sizeof(sfx_32), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x33: XGM2_playPCMEx(sfx_33, sizeof(sfx_33), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x34: SFX_play(SFX_BDEAD); break;
-        case 0x35: SFX_play(SFX_BHIT2); break;
-        case 0x36: XGM2_playPCMEx(sfx_36, sizeof(sfx_36), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x37: XGM2_playPCMEx(sfx_37, sizeof(sfx_37), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x38: XGM2_playPCMEx(sfx_38, sizeof(sfx_38), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x39: XGM2_playPCMEx(sfx_39, sizeof(sfx_39), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x3A: XGM2_playPCMEx(sfx_3A, sizeof(sfx_3A), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x3B: XGM2_playPCMEx(sfx_3B, sizeof(sfx_3B), SOUND_PCM_CH3, 2, FALSE, FALSE); break;
-        case 0x40: SFX_play(SFX_BXPL); break;
-        case 0x45: XGM2_playPCMEx(sfx_45, sizeof(sfx_45), SOUND_PCM_CH3, 2, TRUE, FALSE); break;
-    }
+    if (id == 0x0B) MUS_playOnce(MUS_KONAMI);
+    else playEffect(id, SOUND_PCM_CH3, 2);
 }

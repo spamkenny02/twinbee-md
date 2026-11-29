@@ -606,3 +606,23 @@ Chaîne : pilote sonore PCE (banque $02, requête = `JSR $E3FC` avec A = identif
 - La démo simule des appuis répétés sur B avec le délai de tir normal. Le vaisseau subit les collisions, peut perdre un bras, se faire abattre et réapparaître. À zéro vie, la séquence d'attract passe à la scène suivante. Seul START est lu sur la manette pendant la démo.
 - Le clignotement de réapparition masque le corps et les bras ensemble. L'explosion respecte aussi l'état des bras déjà perdus.
 - Vérifié dans Genesis Plus GX sur 18 001 images : alternance des deux démos, tirs et score, pertes de vie et réapparition au stage 1, perte d'un bras au stage 2 et retour au titre. Vérification par trace RAM sur une ROM compilée avec SGDK 2.11 et son GCC 13.2.
+
+## Jalon 59 — révision du mixage audio
+
+- Le DAC du YM2612 est recentré au démarrage des pistes XGM2 (titre, stages, boss, jingles), avec le réglage déjà utilisé pour les séquences PCM.
+- Les effets 34 et 35 (boss détruit, impact) correspondent à des ressources XGM2 à 13 300 Hz. Leur lecture passe à plein débit pour retrouver la hauteur et la durée des WAV. Les cinq ressources à 6 650 Hz gardent la lecture à demi-débit.
+- Le WAV du tir (23) est atténué de 4 dB avant conversion PCM. Les déclenchements, la durée et la fréquence d'échantillonnage sont conservés.
+- Vérifié sous Genesis Plus GX : comparaison des deux effets de boss avant/après, capture du titre, de la démo et de la saynète. Pendant la démo, le mix est équilibré entre les canaux gauche et droit, avec un pic global à −7,1 dBFS sur la capture de 6 200 images. ROM : 3 670 016 octets.
+
+## Jalon 60 — comparaison du mixage avec la PC Engine
+
+- Référence : lecture de la HuCard fournie (CRC32 5CF59D80) dans Beetle PCE Fast. L'archive annoncée comme ZIP contient une page HTML. Comparaison par fenêtres du titre, du jingle Konami et des deux premières démos, avec des pistes MD isolées dans Genesis Plus GX.
+- Le jingle Konami passe à 80 % FM et 75 % PSG dans XGM2, le titre à 75 % PSG. Les volumes sont réinitialisés au lancement de chaque piste. Le niveau global du jingle est à +1,2 dB de la référence sur la fenêtre mesurée, contre +2,7 dB auparavant.
+- Stages 1 et 2 : banques PCM existantes à −3 dB avant conversion XGM2, avec les événements VGM conservés. L'excès dans la bande 150–300 Hz baisse d'environ 1,4 dB (stage 1) et 1,7 dB (stage 2) dans les fenêtres comparées. L'écart spectral global est presque stable sur ces deux thèmes et les aigus demeurent plus faibles que sur la PCE.
+- Vérifié : les 13 pistes se lisent et la ROM passe le titre et les deux démos dans Genesis Plus GX (13 000 images, pic −7,1 dBFS, sans écrêtage).
+## Jalon 61 — pack musical V3, bruitages, menu animé et logo 5 Customs
+
+- Quinze pistes du pack VGM Mega Drive fourni sont intégrées, avec les thèmes des six stages, les boss et la boucle du générique. Les écritures directes au DAC ont été préparées comme flux PCM pour XGM2. Le jingle Konami et son animation se terminent même si START est pressé.
+- Quarante-quatre bruitages du pack sont rendus en PCM sur les canaux 2 et 3. La batterie conserve le canal 1. L'effet de test sonore 2B est limité à trois secondes et six effets de ce menu sont compressés sans perte.
+- Les personnages du menu OPTION, leurs ombres et les cloches se déplacent séparément. Le logo 5 Customs apparaît au démarrage avec deux fondus et la prise fournie `voix_13k4_clair.wav` à 13,3 kHz.
+- La ROM de 4 Mio a été démarrée dans Genesis Plus GX. Les contrôles du menu, les deux démos, la lecture simultanée des canaux PCM et la transition du nouveau logo vers Konami ont été vérifiés en émulation.

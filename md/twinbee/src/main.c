@@ -41,7 +41,7 @@ static void gameOverScreen(void)
     if (players[1].active) drawScoreRow("2P", stage.score2, 15);
     SYS_doVBlankProcess();
     PAL_setColor(17, 0x0EEE);
-    MUS_play(MUS_GAMEOVER);
+    MUS_playOnce(MUS_GAMEOVER);
     while (f < 480)
     {
         const u16 joy = JOY_readJoypad(JOY_1);
@@ -159,6 +159,7 @@ int main(bool hard)
     VDP_setPlaneSize(64, 32, TRUE);
     SPR_initEx(696); SPR_disableVDPSpriteChecking();
     MUS_init();
+    INTRO_customs();
     INTRO_run();
     wantP2 = titleOrAttract();
     STORY_run();                                    // scene de la princesse (PCE 2082-3099), START l'abrege
@@ -242,7 +243,7 @@ int main(bool hard)
                 wantP2 = titleOrAttract(); stageNo = START_STAGE; start(); prevJoy = JOY_readJoypad(JOY_1);
                 continue;
             }
-            if (stageClearTimer == 1) MUS_play(MUS_CLEAR);
+            if (stageClearTimer == 1) MUS_playOnce(MUS_CLEAR);
             if (stageClearTimer < 1000) stageClearTimer++;
             if (stageClearTimer == 150)
             {

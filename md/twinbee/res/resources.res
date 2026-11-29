@@ -100,6 +100,10 @@ IMAGE sayn_logo "sayn_logo.png" BEST ALL
 IMAGE sayn_word "sayn_word.png" BEST ALL
 IMAGE card "card.png" BEST ALL
 IMAGE opt_image "opt.png" BEST ALL
+SPRITE opt_twinbee "opt_twinbee.png" 6 4 BEST 0
+SPRITE opt_winbee "opt_winbee.png" 6 4 BEST 0
+SPRITE opt_guest "opt_guest.png" 2 2 BEST 0
+SPRITE opt_bell "opt_bell.png" 2 2 BEST 0
 SPRITE opt_cursor "opt_cursor.png" 1 1 BEST 0
 SPRITE opt_rank_normal "opt_rank_normal.png" 6 1 BEST 0
 SPRITE opt_rank_easy "opt_rank_easy.png" 4 1 BEST 0
@@ -121,3 +125,4 @@ SPRITE opt_hex_c "opt_hex_c.png" 1 1 BEST 0
 SPRITE opt_hex_d "opt_hex_d.png" 1 1 BEST 0
 SPRITE opt_hex_e "opt_hex_e.png" 1 1 BEST 0
 SPRITE opt_hex_f "opt_hex_f.png" 1 1 BEST 0
+IMAGE customs_logo "customs_logo.png" BEST ALL

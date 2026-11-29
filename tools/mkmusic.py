@@ -244,6 +244,9 @@ def convert(sid, out, maxframes=None, noloop=False):
         # un octet DAC par écriture DDA ; xgm2tool déduit le débit (~1,9 kHz) et
         # rééchantillonne lui-même vers 6,65 kHz (aucune perte, contenu < 960 Hz)
         data = bytes(max(0, min(255, int(round(128 + (v - 15.5) / 15.5 * 127 * g)))) for v in mm['v'])
+        # Rééquilibre les percussions des stages 1 et 2 dans le mix Mega Drive.
+        if sid in (91, 98):
+            data = bytes(128 + round((x - 128) * 10 ** (-3 / 20)) for x in data)
         mm['off'] = len(bank); bank += data
         while len(bank) % 16: bank.append(128)
     vg = Vgm()
