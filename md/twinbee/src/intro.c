@@ -5,6 +5,7 @@
 #include "mus.h"
 #include "resources.h"
 #include "konami_data.h"
+#include "cheat.h"
 
 #define NCLOUD 6
 #define NSTAR  22
@@ -23,7 +24,13 @@ static u32 kt0;
 static void waitTo(u16 target)
 {
     // Le logo Konami se déroule jusqu'au bout, comme sur PC Engine.
-    while ((u16) (vtimer - kt0) < target) SYS_doVBlankProcess();
+    static u16 prevJoy;
+    while ((u16) (vtimer - kt0) < target)
+    {
+        const u16 joy = JOY_readJoypad(JOY_1);
+        CHEAT_poll(joy, prevJoy); prevJoy = joy;                     // code Konami : écran de triche à la fin du logo
+        SYS_doVBlankProcess();
+    }
 }
 
 static void logo(void)
@@ -121,6 +128,7 @@ void INTRO_run(void)
     VDP_setWindowVPos(FALSE, 0);
     VDP_setHorizontalScroll(BG_B, 0); VDP_setVerticalScroll(BG_B, 0);
     logo();
+    if (cheatPending) { cheatPending = FALSE; CHEAT_screen(); }      // code Konami saisi pendant le logo : écran de triche juste après
     if (INTRO_replay()) MUS_stop();
     VDP_setPlaneSize(64, 32, TRUE);
     VDP_clearPlane(BG_A, TRUE); VDP_clearPlane(BG_B, TRUE);

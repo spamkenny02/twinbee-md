@@ -1,4 +1,5 @@
 #include "player.h"
+#include "cheat.h"
 #include "option.h"
 #include "mus.h"
 #include "enemy.h"
@@ -84,6 +85,7 @@ void PLAYER_init(void)
     P.y = PLAYER_START_Y;
     P.lives = optPlayer;
     P.speedLvl = PLAYER_SPEED_LVL0;
+    CHEAT_apply(&P);
 }
 
 // le joueur 2 (WinBee) rejoint la partie : entre par le bas en (160, 255), 2 vies ; relevé sur la trace PCE (RUN sur la manette 2)
@@ -97,6 +99,7 @@ void PLAYER_join(void)
     V.fx = (s32) P.x << 8; V.fy = (s32) P.y << 8;
     P.lives = (optPlayer > 1) ? optPlayer - 1 : 1;
     P.speedLvl = PLAYER_SPEED_LVL0;
+    CHEAT_apply(&P);
     P.phase = 2; P.inv = RESPAWN_INV;
     playerCur = 0;
 }
@@ -384,6 +387,7 @@ void PLAYER_continue(s16 n)
     P.lives = START_LIVES2; P.gameOver = FALSE; P.phase = 2; V.phaseTimer = 0;
     P.armLost = 0; P.armBlink = 0; P.armTimer = 0; P.flags = 0; P.barrier = 0; P.shield = 0;
     P.speedLvl = PLAYER_SPEED_LVL0; V.trailOn = FALSE;
+    CHEAT_apply(&P);
     P.x = n ? PLAYER_START_X2 : PLAYER_START_X; P.y = RESPAWN_Y;
     V.fx = (s32) P.x << 8; V.fy = (s32) P.y << 8;
     P.inv = RESPAWN_INV;
@@ -408,10 +412,12 @@ static void updatePlayer(s16 n, u16 joy, u16 frame, const u8* target)
             if ((V.phaseTimer > (DEATH_EXPLODE + 2)) && (P.y < 246)) { P.y += 3; if (P.y > 246) P.y = 246; }
             if ((P.y >= 246) && (V.phaseTimer > (DEATH_EXPLODE + DEATH_FALL_MIN)))
             {
+                if (cheatInfLives) P.lives++;                                   // vies infinies
                 if (--P.lives <= 0) { P.gameOver = TRUE; if (players[0].active && players[1].active) { P.phase = 3; V.phaseTimer = 0; P.inv = 0; P.armLost = 0; P.armBlink = 0; P.armTimer = 0; P.flags = 0; P.barrier = 0; V.trailOn = FALSE; updateShots(0, frame); V.prevJoy = 0; V.lastJoy = 0; return; } }
                 P.phase = 2; V.phaseTimer = 0;
                 P.armLost = 0; P.armBlink = 0; P.armTimer = 0;
                 P.speedLvl = PLAYER_SPEED_LVL0; P.flags = 0; P.barrier = 0; V.trailOn = FALSE;      // les bonus sont perdus à la mort (mesuré : $3954 et $3438 remis à zéro)
+                CHEAT_apply(&P);                                                 // bonus au maximum : rendus à la réapparition
                 P.x = playerCur ? PLAYER_START_X2 : PLAYER_START_X; P.y = RESPAWN_Y;
                 P.inv = RESPAWN_INV;
                 SFX_play(SFX_RESP1); SFX_play(SFX_RESP2);

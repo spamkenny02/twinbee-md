@@ -12,6 +12,7 @@
 #include "card.h"
 #include "option.h"
 #include "mus.h"
+#include "cheat.h"
 #include "demo_path.h"
 #include "demo_path2.h"
 
@@ -191,7 +192,7 @@ int main(bool hard)
 #ifdef DBG_ENDING
     ENDING_run();
 #endif
-    stageNo = START_STAGE;
+    stageNo = GAME_START_STAGE;
     start();
 
     while (TRUE)
@@ -244,7 +245,7 @@ int main(bool hard)
                 gameOverScreen();
                 credits = optCredit; contCount = -1;
                 wantP2 = titleOrAttract();
-                stageNo = START_STAGE;
+                stageNo = GAME_START_STAGE;
                 start();
                 prevJoy = JOY_readJoypad(JOY_1);
                 continue;
@@ -265,7 +266,7 @@ int main(bool hard)
             {
                 MUS_stop(); ENDING_run(); SPR_reset();
                 credits = optCredit; stageClearTimer = 0;
-                wantP2 = titleOrAttract(); stageNo = START_STAGE; start(); prevJoy = JOY_readJoypad(JOY_1);
+                wantP2 = titleOrAttract(); stageNo = GAME_START_STAGE; start(); prevJoy = JOY_readJoypad(JOY_1);
                 continue;
             }
             if (stageClearTimer == 1) MUS_playOnce(MUS_CLEAR);
@@ -278,7 +279,7 @@ int main(bool hard)
             }
             if ((stageClearTimer > 150) && (joy & ~prevJoy & BUTTON_START))
             {
-                if (stageNo < 6) stageNo++; else { SPR_reset(); wantP2 = titleOrAttract(); stageNo = START_STAGE; }
+                if (stageNo < 6) stageNo++; else { SPR_reset(); wantP2 = titleOrAttract(); stageNo = GAME_START_STAGE; }
                 start(); prevJoy = JOY_readJoypad(JOY_1);
                 continue;
             }
