@@ -42,4 +42,4 @@ WAV sfx_pack_3A "sfx_vgm_pcm/sfx_3A.wav" XGM2 6650
 WAV sfx_pack_3B "sfx_vgm_pcm/sfx_3B.wav" XGM2 6650
 WAV sfx_pack_3C "sfx_vgm_pcm/sfx_3C.wav" XGM2 6650
 WAV sfx_pack_40 "sfx_vgm_pcm/sfx_40.wav" XGM2 6650
-WAV customs_voice "customs_voice.wav" XGM2 13300
+BIN customs_voice_hq "customs_voice_hq.raw" 2 2 0 NONE

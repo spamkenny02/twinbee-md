@@ -74,13 +74,47 @@ void MUS_storyCue(void) { MUS_playNow(MUS_STORY); }
 void MUS_storyCueStop(void) { MUS_stop(); }
 void MUS_endingCue(void) { playTrack(MUS_ENDING, -1); }
 
+// Voix du logo 5 Customs. Seul le logo tourne a ce moment : le 68000 envoie lui-meme les octets au DAC du
+// YM2612 (boucle a duree constante, ~24 kHz), presque le double du debit maximal du pilote XGM2 (13,3 kHz).
+// A 13,3 kHz le DAC sans filtre repete la voix en miroir dans les aigus (son metallique) ; a ~22,5 kHz ces
+// repliements passent au-dessus de ~14 kHz.
+// Une iteration = 46 + 10 * CUSTOMS_DELAY cycles 68000 (NTSC : 7 670 454 Hz / 336 = 22 829 Hz ideal). Mesure sous
+// Genesis Plus GX : l'acces a la zone Z80 ajoute ~4,5 cycles, soit ~22,5 kHz reels. Les donnees sont reechantillonnees
+// a ce debit (tools/mkcustoms.py, HQ_RATE). Sur PAL le debit est ~1 % plus bas (hauteur ~15 cents sous).
+#define CUSTOMS_DELAY 29
+
+static void playCustomsHq(void)
+{
+    const u8* p = customs_voice_hq;
+    const u8* const end = customs_voice_hq + sizeof(customs_voice_hq);
+    vu8* const ym = (vu8*)0xA04001;      // port de donnees YM2612 (partie 1)
+    u16 n = CUSTOMS_DELAY, t;
+
+    setDacEnabled(TRUE);
+    SYS_disableInts();
+    Z80_requestBus(TRUE);
+    YM2612_writeReg(0, 0x2A, 0x80);      // laisse le registre 0x2A (DAC) selectionne : il ne reste que des ecritures de donnees
+    __asm volatile (
+        "1:\n\t"
+        "move.b (%0)+,(%3)\n\t"          // octet suivant -> DAC
+        "move.w %4,%1\n\t"
+        "2:\n\t"
+        "dbra   %1,2b\n\t"               // attente : 10 * n + 14 cycles
+        "cmpa.l %0,%2\n\t"
+        "bne.s  1b\n\t"
+        : "+a" (p), "=&d" (t)
+        : "a" (end), "a" (ym), "d" (n)
+        : "cc", "memory");
+    YM2612_writeReg(0, 0x2A, 0x80);      // retour au silence (centre) avant de couper le DAC
+    Z80_releaseBus();
+    SYS_enableInts();
+    setDacEnabled(FALSE);
+}
+
 u16 MUS_customsCue(void)
 {
-    const u16 rate = 13300;
-    const u16 refresh = IS_PAL_SYSTEM ? 50 : 60;
-    setDacEnabled(TRUE);
-    XGM2_playPCMEx(customs_voice, sizeof(customs_voice), SOUND_PCM_CH2, 4, FALSE, FALSE);
-    return (sizeof(customs_voice) * refresh + rate - 1) / rate;
+    playCustomsHq();                      // bloquant (~1,9 s) ; rien a attendre ensuite
+    return 0;
 }
 
 // Le pack ne contient pas le morceau propre à la saynète.
