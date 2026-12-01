@@ -626,3 +626,26 @@ Chaîne : pilote sonore PCE (banque $02, requête = `JSR $E3FC` avec A = identif
 - Quarante-quatre bruitages du pack sont rendus en PCM sur les canaux 2 et 3. La batterie conserve le canal 1. L'effet de test sonore 2B est limité à trois secondes et six effets de ce menu sont compressés sans perte.
 - Les personnages du menu OPTION, leurs ombres et les cloches se déplacent séparément. Le logo 5 Customs apparaît au démarrage avec deux fondus et la prise fournie `voix_13k4_clair.wav` à 13,3 kHz.
 - La ROM de 4 Mio a été démarrée dans Genesis Plus GX. Les contrôles du menu, les deux démos, la lecture simultanée des canaux PCM et la transition du nouveau logo vers Konami ont été vérifiés en émulation.
+## Jalon 62 - demo d'attract : bras stables, vaisseau increvable, tir continu
+
+- **Objectif** : corriger la demo (bras qui tremblent, mort du vaisseau vers la frame 1121, absence de tir) sans toucher au jeu jouable. Le jalon 58 avait ouvert les collisions ; la comparaison image par image montre que la trajectoire relevee ne suffit pas a les eviter.
+
+- **Trajectoire** : sous 2 px d'ecart avec la cible (0/+-1), la direction est prise sur le delta du chemin (path[f] - path[f-1]) au lieu de l'ecart absolu. L'oscillation disparait : le corps ne clignote plus entre la frame inclinee et la frame droite et les bras ne tremblent plus (la PCE est stable).
+
+- **Invincibilite de demo** : debugInvincible = TRUE pendant attractDemo (remis a FALSE en sortie). Sans lui la demo mourait vers la frame 1121 (699 ecarts > 6 px avec la PCE, max 132 px, vaisseau bloque a x = 140). Avec, la comparaison image par image des 4 571 images de la demo (X/Y lus en RAM des deux cotes) donne 0 ecart > 6 px, erreur max 3 px, moyenne 1,24 px. L'invincibilite n'a aucun effet visible : ni clignotement, ni bras perdus.
+
+- **Tir** : impulsion B une frame sur deux tant qu'un des deux emplacements est libre (le delai de tir ne se decremente que sur appui). Mesure : 155 salves, 1 637 images sur 4 569 avec les deux balles a l'ecran, ecart max 40 images ; les balles sont dessinees et tuent les ennemis.
+
+- **Score** : la demo PCE reste a 0 (verifie sur la capture PCE sf 4560 : un petit 0 sous chaque HUD). Le MD creditait les vagues detruites (1000 pts au HUD). addScore et le bonus de vague sont maintenant ignores quand demoHud est vrai, le HUD de demo affiche 0/0 comme la PCE. Jeu jouable inchange (demoHud faux).
+
+- **Defilement** : la table demoScroll1 n'etait branchee que pour le stage 2 ; le stage 1 utilise desormais la table relevee sur la demo PCE (2 620 px). Sa tete est recalee : les 4 premieres images ne defilent pas, si bien qu'a l'image 11 (PCE 2540) le cumul vaut 14 px comme sur PCE (au lieu de 22, soit 8 px d'avance sur toute la demo). Verifie : ecart 0 px avec $20B4 a sf 250, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000 et 4500.
+
+- **Ecart connu** : pour un meme compteur $20B4, le decor du stage 1 affiche par le MD est en avance d'environ 160 px (156 a 158 mesures, soit 20 tuiles) sur celui de la PCE ; mesure par correlation d'images sur la bande haute, constante de sf 20 a 3900. La carte du stage 1 telle qu'extraite commence donc une vingtaine de rangees plus loin dans le niveau. Le decalage n'est pas propre a la demo ; le corriger demande d'allonger la carte (hors perimetre de ce jalon). Une base de 156 px posee apres STAGE_init a ete tentee : la carte n'est pas redessinee et l'alignement se perd, donc abandonnee.
+
+- **Non-regressions** : cycle d'attract complet verifie (logo -> titre -> demo 1 -> saynete -> logo -> titre -> demo 2 -> carte princesse -> logo), transitions et HUD OK ; demarrage d'une partie (logo -> titre -> scene -> stage 1) OK.
+
+- **Demo stage 2** : meme correction, comparaison des 3 316 images avec la trace PCE (X/Y et $20B4) : 0 ecart > 6 px, erreur max 4 px, moyenne 1,28. Le defilement reste 4 px derriere celui de la PCE sur toute la demo (le compteur $20B4 vaut deja 4 au debut de la demo stage 2) ; ecart d'une demi-tuile, laisse tel quel.
+
+- **Place en ROM** : les tables de defilement des demos sont compactees (1 bit/frame pour le stage 2, 2 bits/frame pour le stage 1 : 3 944 -> 1 558 o). Sans cela la ROM passait a 33 banques (4 325 376 o) alors que le pack musical V3 occupe deja 4 Mio. Elle revient a 32 banques, marge 782 o.
+
+- **ROM** : 4 194 304 o (32 banques), CRC32 **CB498801**, MD5 1cb36bbb3984a7082af19387dad58671.

@@ -21,6 +21,7 @@ u8 stageNo = 1;                         // 1 ou 2 : stage en cours (choisi avant
 static const PalEvent* palEv;
 static u16 palEvN, mapH, scrollFrames, cloudN;
 static const u8* scrollTab;
+static u8 scrollBits;               // 0 = 2 deltas par octet (nibbles), sinon nombre de bits par frame (tables de demo)
 static const CloudSpawn* cloudTab;
 static u16 backdropCol;
 static bool boss2On;
@@ -137,10 +138,12 @@ void STAGE_join(void)
 
 // ---------------------------------------------------------------- init
 // Remplace la table de defilement du stage par celle relevee sur la demo d'attract PCE.
-void STAGE_setDemoScroll(const u8* tab, u16 frames)
+// bits = 1 ou 2 : table de demo compacte (1 ou 2 bits par frame, MSB en premier).
+void STAGE_setDemoScroll(const u8* tab, u16 frames, u8 bits)
 {
     scrollTab = tab;
     scrollFrames = frames;
+    scrollBits = bits;
 }
 
 // Fin de demo d'attract : la carte du decor n'est plus affichee. La liberer rend au tas les
@@ -163,6 +166,7 @@ void STAGE_init(void)
 
     // décor sur le plan B (palettes 0 et 1, glissantes)
     {
+        scrollBits = 0;                 // tables du jeu : 2 deltas de 4 bits par octet
         const TileSet* ts = (stageNo == 6) ? &stage6_tileset : (stageNo == 5) ? &stage5_tileset : (stageNo == 4) ? &stage4_tileset : (stageNo == 3) ? &stage3_tileset : (stageNo == 2) ? &stage2_tileset : &stage1_tileset;
         const MapDefinition* md = (stageNo == 6) ? &stage6_map : (stageNo == 5) ? &stage5_map : (stageNo == 4) ? &stage4_map : (stageNo == 3) ? &stage3_map : (stageNo == 2) ? &stage2_map : &stage1_map;
         if (stageNo == 6)
@@ -277,7 +281,7 @@ static void spawnPopup(s16 x, s16 y)
 }
 
 // un tir normal détruit le premier ennemi qu'il touche (100 points)
-static void addScore(s16 pn, u32 v) { if (pn) stage.score2 += v; else stage.score += v; }
+static void addScore(s16 pn, u32 v) { if (demoHud) return; if (pn) stage.score2 += v; else stage.score += v; }   // la demo PCE ne marque pas de points
 
 static void shotVsEnemies(s16 pn, s16* active, s16 sx, s16 sy, s16 n)
 {
@@ -337,11 +341,20 @@ void STAGE_update(void)
 {
     s16 i, delta = 0;
 
-    // --- défilement : déplacement de la frame lu dans la table (4 bits par frame)
+    // --- défilement : déplacement de la frame lu dans la table (4 bits par frame,
+    //     ou 1/2 bits pour les tables compactes de la démo)
     if (stage.frame < scrollFrames)
     {
-        const u8 b = scrollTab[stage.frame >> 1];
-        delta = (stage.frame & 1) ? (b >> 4) : (b & 15);
+        if (scrollBits)
+        {
+            const u16 bit = (u16) stage.frame * scrollBits;
+            delta = (scrollTab[bit >> 3] >> (8 - scrollBits - (bit & 7))) & ((1 << scrollBits) - 1);
+        }
+        else
+        {
+            const u8 b = scrollTab[stage.frame >> 1];
+            delta = (stage.frame & 1) ? (b >> 4) : (b & 15);
+        }
         stage.scroll += delta;
     }
 
@@ -450,7 +463,7 @@ void STAGE_update(void)
         }
         enemyBonus2 = 0;
         ENEMY_update(stage.frame, prevPlayerX[0], prevPlayerY[0], delta, &bonus, !debugInvincible);
-        stage.score += bonus;
+        if (!demoHud) stage.score += bonus;                 // la demo PCE reste a 0 (pas de bonus de vague)
         stage.score2 += enemyBonus2;
         if (enemies.bossDead && !stageClearTimer) { stage.score += 10000; stageClearTimer = 1; }
     }

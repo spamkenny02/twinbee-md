@@ -36,7 +36,7 @@ extern u8 stageNo;                     // stage en cours (1 ou 2), à fixer avan
 extern s16 stageClearTimer;            // > 0 : boss de fin vaincu, frames écoulées depuis
 
 void STAGE_init(void);
-void STAGE_setDemoScroll(const u8* tab, u16 frames);   // demo d'attract : defilement releve sur PCE
+void STAGE_setDemoScroll(const u8* tab, u16 frames, u8 bits);   // demo d'attract : defilement releve sur PCE (1 ou 2 bits/frame)
 void STAGE_join(void);              // le joueur 2 entre : HUD 2P
 void STAGE_update(void);            // une frame de jeu (après PLAYER_update)
 void STAGE_draw(void);              // position des sprites, défilement, HUD

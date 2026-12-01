@@ -74,33 +74,52 @@ static void start(void)
 
 static bool wantP2;
 
-// Démo d'attract : suit la trajectoire relevée sur PC Engine, avec tirs et collisions du jeu.
+// Démo d'attract : le vaisseau suit la trajectoire relevée sur la PC Engine (demo_path.h / demo_path2.h)
+// et tire comme elle (tir continu, deux balles à l'écran). Les contacts sont ignorés pendant la démo
+// (debugInvincible) : la PCE est vulnérable mais sa trajectoire évite tous les ennemis, alors que la
+// nôtre meurt vers la frame 1121 ; l'invincibilité n'a aucun effet visible (ni clignotement ni bras perdus).
 // START écourte comme sur PCE (retour logo + vol).
 static bool attractDemo(u8 stage, const u8 (*path)[2], u16 frames, bool keepMusic)
 {
-    u16 f, prev = JOY_readJoypad(JOY_1);
+    u16 f, prev = JOY_readJoypad(JOY_1), fireT = 0;
     bool skipped = FALSE;
     SPR_end();
     SPR_initEx((stage >= 2) ? 640 : 696); SPR_disableVDPSpriteChecking();   // decor stage 2 plus gros (735 tuiles)
     SPR_reset();
     stageNo = stage;
     demoHud = TRUE;                                         // « 2P GAME OVER », pas de CREDIT
+    debugInvincible = TRUE;                                 // la démo PCE ne perd jamais de vie ni de bras : contacts ignorés (aucun clignotement)
     STAGE_init();
-    if (stage >= 2) STAGE_setDemoScroll(demoScroll2, DEMO2_FRAMES);   // la demo PCE ne defile pas au rythme du stage
+    if (stage >= 2) STAGE_setDemoScroll(demoScroll2, DEMO2_FRAMES, DEMO2_SCROLL_BITS);   // la demo PCE ne defile pas au rythme du stage
+    else STAGE_setDemoScroll(demoScroll1, DEMO_FRAMES, DEMO_SCROLL_BITS);
     SYS_doVBlankProcess();
     PLAYER_init();
     players[0].lives = 2;                                   // « 1P 2 » sur la démo PCE
     gameFrame = 0;
-    debugInvincible = FALSE;
-    players[0].speedLvl = 6;                            // vitesse initiale de la démo : 2 px/image
-    for (f = 0; f < frames && !players[0].gameOver; f++)
+    for (f = 0; f < frames; f++)
     {
         const u16 raw = JOY_readJoypad(JOY_1);
-        // Maintenir B le temps du délai de tir, puis relâcher sans atteindre le seuil de charge.
-        const u16 joy = (f % (SHOT_COOLDOWN + 2) <= SHOT_COOLDOWN) ? BUTTON_B : 0;
+        const s16 ddx = (s16) path[f][0] - (s16) path[f ? f - 1 : 0][0];
+        const s16 ddy = (s16) path[f][1] - (s16) path[f ? f - 1 : 0][1];
+        s16 dx = (s16) path[f][0] - players[0].x;
+        s16 dy = (s16) path[f][1] - players[0].y;
+        u16 joy = 0;
+        // à moins de 2 px de la cible, l'écart oscille (0/±1) : prendre la direction du chemin,
+        // sinon le corps alterne la frame inclinée et les bras « tremblent » (la PCE est stable)
+        if (dx > -2 && dx < 2) dx = ddx;
+        if (dy > -2 && dy < 2) dy = ddy;
+        if (dx > 0) joy |= BUTTON_RIGHT; else if (dx < 0) joy |= BUTTON_LEFT;
+        if (dy > 0) joy |= BUTTON_DOWN; else if (dy < 0) joy |= BUTTON_UP;
+        if (!(players[0].shotActive && players[0].shot2Active))
+        {
+            if (fireT == 0) { joy |= BUTTON_B; fireT = 1; }          // appui 1 frame sur 2 : le délai de tir ne se décrémente que sur appui
+            else fireT--;
+        }
+        else fireT = 0;
         if ((raw & BUTTON_START) && !(prev & BUTTON_START)) { skipped = TRUE; break; }
         prev = raw;
-        PLAYER_updateDemo(path[f], joy, gameFrame);
+        players[0].speedLvl = 6;                            // 2 px/image, vitesse de la démo PCE
+        PLAYER_update(0, joy, gameFrame);
         STAGE_update();
         gameFrame++;
         PLAYER_draw(0);
