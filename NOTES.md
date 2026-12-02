@@ -649,3 +649,5 @@ Chaîne : pilote sonore PCE (banque $02, requête = `JSR $E3FC` avec A = identif
 - **Place en ROM** : les tables de defilement des demos sont compactees (1 bit/frame pour le stage 2, 2 bits/frame pour le stage 1 : 3 944 -> 1 558 o). Sans cela la ROM passait a 33 banques (4 325 376 o) alors que le pack musical V3 occupe deja 4 Mio. Elle revient a 32 banques, marge 782 o.
 
 - **ROM** : 4 194 304 o (32 banques), CRC32 **CB498801**, MD5 1cb36bbb3984a7082af19387dad58671.
+
+- **Non-regression OPTION apres le pack audio V3** : verifie en headless sur la ROM de prod. Curseur HAUT/BAS RANK -> CREDIT -> PLAYER -> SOUND ; RANK passe NORMAL -> HARD ; CREDIT 3 -> 4 -> 5 -> 1 (bouclage) ; PLAYER 3 -> 2 ; SOUND 00 -> 01 -> 02 a DROITE et 02 -> 01 -> 00 -> 3E a GAUCHE. B joue l'entree : 02 -> ID 11 (0,76 s) et 3E -> ID 0A (0,45 s, entree ajoutee par le pack V3), les deux audibles dans la capture. START sort, coupe le son et relance logo Konami -> intro -> titre.
