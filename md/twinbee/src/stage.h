@@ -4,7 +4,7 @@
 #include <genesis.h>
 
 #define PLAYFIELD_H     208         // 26 lignes de tiles pour le terrain, 2 pour le HUD (fenêtre)
-#define MAX_CLOUDS      8
+#define MAX_CLOUDS      6
 #define MAX_BELLS       5
 #define MAX_POPUPS      4
 

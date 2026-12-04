@@ -77,9 +77,15 @@ static Sprite *sEnemy[MAX_SPR16], *sEx[MAX_EX], *sEn10[MAX_SPR10];
 #include "stage4_enemies.h"
 #include "stage5_enemies.h"
 #include "stage6_enemies.h"
-#define E2_POOL_MAX 14
+// Pools E2 dynamiques : on ne crée que les sprites réellement dessinés (pièces visibles) et on
+// libère aussitôt ceux qui ne servent plus. Les maxima simultanés relevés sur les traces PCE
+// sont de 32/33/35/39 pièces (stages 3/4/5/6) ; le total est plafonné à E2_TOTAL_MAX pour tenir
+// dans les 80 sprites matériels une fois les autres pools alloués.
+#define E2_POOL_MAX 34          // maximum par classe (16x16, 16x32, 32x16, 32x32)
+#define E2_TOTAL_MAX 40
 static const E2Data* E2;
 static Sprite* sE2[4][E2_POOL_MAX];
+static u8 sE2n[4];              // sprites actuellement alloués par classe
 static u16 rIdx[MAX_ENEMIES], rT[MAX_ENEMIES], rR[MAX_ENEMIES];
 static u16 pblk[MAX_ENEMIES];                 // bloc de trajectoire décompressé de chaque ennemi (0xFFFF = aucun)
 #define pbuf ((u8 (*)[RA_BLKSZ]) raWork)
@@ -104,16 +110,79 @@ static bool e2Off = TRUE, bnOn, bnDone;      // boss des stages 3+ : les ennemis
 static void e2Release(void)
 {
     s16 c, i;
-    for (c = 0; c < 4; c++) for (i = 0; i < E2->pool[c]; i++) if (sE2[c][i] && ((c == 0) || (sE2[c][i] != sE2[0][0]))) { SPR_releaseSprite(sE2[c][i]); sE2[c][i] = NULL; }
+    for (c = 0; c < 4; c++) while (sE2n[c]) SPR_releaseSprite(sE2[c][--sE2n[c]]);
     for (i = 0; i < MAX_ENEMIES; i++) if (KIND[i] >= 32) enemies.on[i] = 0;
     STAGE_releaseClouds();
     e2Off = TRUE;
 }
 
+// libère jusqu'à n sprites E2 (le moins utile d'abord : les classes hautes servent le moins souvent).
+// Appelé quand le joueur a besoin de sprites ponctuels (tir chargé, options) et que le pool est plein.
+void ENEMY_trimSprites(s16 n)
+{
+    while (n-- > 0)
+    {
+        s16 c;
+        for (c = 3; c >= 0; c--) if (sE2n[c]) break;
+        if (c < 0) return;
+        SPR_releaseSprite(sE2[c][--sE2n[c]]);
+    }
+}
+
+#ifdef DBG_SPR
+extern volatile u16 dbgE2Pieces, dbgE2Drop;
+#endif
+static const u8 e2CW[4] = {16, 16, 32, 32}, e2CH[4] = {16, 32, 16, 32};
+static bool e2PieceVisible(s16 i, const E2Piece* pc)
+{
+    const s16 sx = enemies.x[i] + pc->dx + PF_XOFF, sy = enemies.y[i] + pc->dy;
+    if (pc->img >= E2->spr[pc->cls]->animations[0]->numFrame) return FALSE; // image vide (fin de feuille)
+    // marge de 32 px : une pièce qui revient à l'écran a le temps d'être réallouée
+    return !((sx + e2CW[pc->cls] <= -32) || (sx >= 256 + 32) || (sy + e2CH[pc->cls] <= -32) || (sy >= 224 + 32));
+}
+
 static void e2Draw(void)
 {
     if (e2Off) return;
-    s16 i, k, c, n[4] = {0, 0, 0, 0};
+    s16 i, k, c, total = 0, need[4] = {0, 0, 0, 0}, n[4] = {0, 0, 0, 0};
+#ifdef DBG_SPR
+    s16 drawn = 0, drop = 0;
+#endif
+    // 1) compter les pièces visibles par classe
+    for (i = 0; i < MAX_ENEMIES; i++)
+    {
+        const E2Frame* fr;
+        if ((KIND[i] < 32) || !enemies.on[i] || (enemies.on[i] >= 3)) continue;
+        fr = (const E2Frame*) efr[i];
+        for (k = 0; k < fr->n; k++)
+        {
+            const E2Piece* pc = &fr->p[k];
+            if (!e2PieceVisible(i, pc)) continue;
+            if (need[pc->cls] < E2_POOL_MAX) need[pc->cls]++;
+        }
+    }
+    // 2) libérer les sprites en trop, puis allouer ceux qui manquent (plafond global)
+    for (c = 0; c < 4; c++) while (sE2n[c] > need[c]) SPR_releaseSprite(sE2[c][--sE2n[c]]);
+    for (c = 0; c < 4; c++) total += sE2n[c];
+    {
+        // budget matériel restant : 80 sprites au total, les autres pools (joueur, décor, tirs chargés)
+        // sont déjà alloués à ce stade du dessin
+        s16 added = 0, freeHw = 80 - (s16) SPR_getUsedVDPSprite(), freeObj = 80 - (s16) SPR_getNumActiveSprite();
+        if (freeHw < 0) freeHw = 0;
+        if (freeObj < 0) freeObj = 0;
+        for (c = 0; c < 4; c++)
+        {
+            while ((sE2n[c] < need[c]) && (total < E2_TOTAL_MAX) && (added < freeHw) && (added < freeObj))
+            {
+                Sprite* sp = SPR_addSprite(E2->spr[c], 0, -64, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
+                if (!sp) break;                 // plus de VRAM : on se rabat sur ce qui existe
+                SPR_setDepth(sp, 5); SPR_setVisibility(sp, HIDDEN);
+                sE2[c][sE2n[c]++] = sp; total++; added++;
+            }
+            if (need[c] > sE2n[c]) need[c] = sE2n[c];
+        }
+    }
+    // 3) dessiner en réutilisant les sprites alloués
     for (i = 0; i < MAX_ENEMIES; i++)
     {
         const E2Frame* fr;
@@ -123,14 +192,24 @@ static void e2Draw(void)
         {
             const E2Piece* pc = &fr->p[k];
             Sprite* sp;
-            if (n[pc->cls] >= E2->pool[pc->cls]) continue;
-            if (pc->img >= E2->spr[pc->cls]->animations[0]->numFrame) continue;     // images vides en fin de feuille : supprimées par rescomp
+            if (!e2PieceVisible(i, pc)) continue;
+            if (n[pc->cls] >= need[pc->cls]) {
+#ifdef DBG_SPR
+                drop++;
+#endif
+                continue; }
             sp = sE2[pc->cls][n[pc->cls]++];
+#ifdef DBG_SPR
+            drawn++;
+#endif
             SPR_setVisibility(sp, VISIBLE); SPR_setFrame(sp, pc->img); SPR_setHFlip(sp, pc->flip);
             SPR_setPosition(sp, enemies.x[i] + pc->dx + PF_XOFF, enemies.y[i] + pc->dy);
         }
     }
-    for (c = 0; c < 4; c++) for (i = n[c]; i < E2->pool[c]; i++) SPR_setVisibility(sE2[c][i], HIDDEN);
+#ifdef DBG_SPR
+    dbgE2Pieces = drawn; dbgE2Drop = drop;
+    { extern volatile u16 dbgE2Spawn; dbgE2Spawn = spawn2; }
+#endif
 }
 
 static Sprite *sBossL[BOSS_MAX_BIG], *sBossS[BOSS_MAX_SMALL];
@@ -198,7 +277,11 @@ void ENEMY_init(void)
     for (i = 0; i < maxSpr16; i++)
     {
         sEnemy[i] = SPR_addSprite(&spr_enemy, 0, -64, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
-        if (!sEnemy[i]) { VDP_drawText("NULL16", 0, 1); sEnemy[i] = sEnemy[0]; }
+        if (!sEnemy[i]) { VDP_drawText("NULL16", 0, 1);
+#ifdef DBG_SPR
+            { extern volatile u16 dbgNullSpr; dbgNullSpr++; }
+#endif
+            sEnemy[i] = sEnemy[0]; }
         SPR_setDepth(sEnemy[i], 5);
         SPR_setVisibility(sEnemy[i], HIDDEN);
     }
@@ -217,17 +300,11 @@ void ENEMY_init(void)
         SPR_setDepth(sEn4[i], 5);
         SPR_setVisibility(sEn4[i], HIDDEN);
     }
-    if (stageNo >= 2)
-    {
-        s16 c;
-        E2 = (stageNo == 2) ? &e2data_2 : (stageNo == 3) ? &e2data_3 : (stageNo == 4) ? &e2data_4 : (stageNo == 5) ? &e2data_5 : &e2data_6;
-        for (c = 0; c < 4; c++) for (i = 0; i < E2->pool[c]; i++)
-        {
-            sE2[c][i] = SPR_addSprite(E2->spr[c], 0, -64, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
-            if (!sE2[c][i]) { VDP_drawText("NULLE2", 0, 2); sE2[c][i] = sE2[0][0]; continue; }
-            SPR_setDepth(sE2[c][i], 5); SPR_setVisibility(sE2[c][i], HIDDEN);
-        }
-    }
+    { s16 c; for (c = 0; c < 4; c++) sE2n[c] = 0; }
+    E2 = (stageNo == 6) ? &e2data_6 : (stageNo == 5) ? &e2data_5 : (stageNo == 4) ? &e2data_4 : (stageNo == 3) ? &e2data_3 : &e2data_2;
+#ifdef DBG_SPR
+    { extern volatile u16 dbgUsedEnemy, dbgObjEnemy; dbgUsedEnemy = SPR_getUsedVDPSprite(); dbgObjEnemy = SPR_getNumActiveSprite(); }
+#endif
     for (i = 0; i < MAX_EX; i++)
     {
         sEx[i] = SPR_addSprite(&spr_exm, 0, -64, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
@@ -913,6 +990,9 @@ void ENEMY_update(s16 frame, s16 playerObjX, s16 playerObjY, s16 scrollDelta, u1
                 enemies.x[i] = in->x; enemies.y[i] = in->y;
                 break;
             }
+#ifdef DBG_SPR
+            if (i == MAX_ENEMIES) { extern volatile u16 dbgE2Miss; dbgE2Miss++; }
+#endif
             spawn2++;
         }
         while ((spawnB2 < E2->nBul) && (E2->bul[spawnB2].frame <= f))

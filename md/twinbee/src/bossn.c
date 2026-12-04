@@ -26,6 +26,7 @@ static const BossNInfo info6 = { 8936, BOSS6_FRAMES, BOSS6_NCLASS, BOSS6_PALLINE
 
 static const BossNInfo* B;
 static Sprite* sp[BOSSN_MAXCLS][20];
+static u8 sn[BOSSN_MAXCLS];        // sprites réellement alloués par classe (à la demande, comme les ennemis E2)
 static s16 hp, cx, cy, bx0, bx1, by0, by1;
 static bool active;
 
@@ -67,17 +68,10 @@ void BOSSN_start(s16 stageNo)
     u16 c, k;
     B = infoOf(stageNo);
     if (B->palLine != 2) for (k = 0; k < 15; k++) PAL_setColor(B->palLine * 16 + 1 + k, B->colors[k]);
-    for (c = B->ncls; c-- > 0; )        // grandes classes d'abord (la VRAM sprites est comptée au plus juste)
-        for (k = 0; k < B->classMax[c]; k++)
-        {
-            sp[c][k] = SPR_addSpriteSafe(B->defs[c], 0, -64, TILE_ATTR(B->palLine, FALSE, FALSE, FALSE));
-            if (sp[c][k]) { SPR_setDepth(sp[c][k], 5); SPR_setVisibility(sp[c][k], HIDDEN); }
-            else {
-#ifdef BOSSN_DEBUG
-                VDP_drawText("NULLBN", 0, 4 + c);
-#endif
-            }
-        }
+    // aucun sprite créé ici : les pièces sont allouées à la demande dans BOSSN_update, car
+    // classMax est un maximum par classe sur tout le combat (79 sprites pour le boss 4) alors
+    // que chaque frame n'en affiche qu'une vingtaine : les tout allouer dépassait la VRAM.
+    for (c = 0; c < BOSSN_MAXCLS; c++) sn[c] = 0;
     LZS_open(B->flux); lastT = -1; curN = 0;
     hp = BOSSN_HP; active = TRUE; cx = 120; cy = 60; bx0 = by0 = 0; bx1 = by1 = -1;
 }
@@ -86,24 +80,50 @@ void BOSSN_stop(void)
 {
     u16 c, k;
     if (!active) return;
-    for (c = 0; c < B->ncls; c++) for (k = 0; k < B->classMax[c]; k++) if (sp[c][k]) { SPR_releaseSprite(sp[c][k]); sp[c][k] = NULL; }
+    for (c = 0; c < BOSSN_MAXCLS; c++) for (k = 0; k < sn[c]; k++) if (sp[c][k]) { SPR_releaseSprite(sp[c][k]); sp[c][k] = NULL; }
+    for (c = 0; c < BOSSN_MAXCLS; c++) sn[c] = 0;
     active = FALSE;
 }
 
 bool BOSSN_update(s16 t)
 {
     u16 n[BOSSN_MAXCLS] = {0, 0, 0, 0, 0, 0};
+    u16 need[BOSSN_MAXCLS] = {0, 0, 0, 0, 0, 0};
     u16 c, k;
     if (!active) return FALSE;
     if (B->loop && (t >= (s16) B->frames)) { t = t % (s16) B->frames; if (t < lastT) { LZS_open(B->flux); lastT = -1; curN = 0; } }      // le dernier boss recommence sa trajectoire
     if (t >= (s16) B->frames) return FALSE;
     while (lastT < t) { decodeFrame(); lastT++; }
+    // 1) besoin de la frame par classe
+    for (k = 0; k < curN; k++) if (need[cur[k].cls] < 20) need[cur[k].cls]++;
+    // 2) libérer le surplus (petite marge pour éviter le va-et-vient d'une frame à l'autre)…
+    for (c = 0; c < BOSSN_MAXCLS; c++)
+    {
+        u16 keep = need[c] + 2; if (keep > 20) keep = 20;
+        while (sn[c] > keep) { SPR_releaseSprite(sp[c][--sn[c]]); sp[c][sn[c]] = NULL; }
+    }
+    // …puis allouer les pièces manquantes en respectant la limite de 80 sprites matériels
+    {
+        s16 budget = 80 - (s16) SPR_getUsedVDPSprite();
+        if (budget < 0) budget = 0;
+        for (c = B->ncls; c-- > 0; )
+        {
+            const s16 cost = B->defs[c]->maxNumSprite;      // sprites materiels consommes par piece
+            while ((sn[c] < need[c]) && (budget >= cost))
+            {
+                Sprite* s = SPR_addSpriteSafe(B->defs[c], 0, -64, TILE_ATTR(B->palLine, FALSE, FALSE, FALSE));
+                if (!s) break;                      // plus de VRAM pour cette classe
+                SPR_setDepth(s, 5); SPR_setVisibility(s, HIDDEN);
+                sp[c][sn[c]++] = s; budget -= cost;
+            }
+        }
+    }
     bx0 = 999; bx1 = -999; by0 = 999; by1 = -999;
     for (k = 0; k < curN; k++)
     {
         const BP* pc = &cur[k];
         Sprite* s;
-        if (n[pc->cls] >= B->classMax[pc->cls]) continue;
+        if (n[pc->cls] >= sn[pc->cls]) continue;    // pièce non allouée (VRAM / budget)
         s = sp[pc->cls][n[pc->cls]++];
         if (!s) continue;
         SPR_setVisibility(s, VISIBLE); SPR_setHFlip(s, pc->flip & 1); SPR_setVFlip(s, (pc->flip >> 1) & 1); SPR_setFrame(s, pc->frame);
@@ -118,7 +138,10 @@ bool BOSSN_update(s16 t)
         }
     }
     if (bx1 > bx0) { cx = (bx0 + bx1) >> 1; cy = (by0 + by1) >> 1; }
-    for (c = 0; c < B->ncls; c++) for (k = n[c]; k < B->classMax[c]; k++) if (sp[c][k]) SPR_setVisibility(sp[c][k], HIDDEN);
+    for (c = 0; c < BOSSN_MAXCLS; c++) for (k = n[c]; k < sn[c]; k++) if (sp[c][k]) SPR_setVisibility(sp[c][k], HIDDEN);
+#ifdef DBG_SPR
+    { extern volatile u16 dbgBnDraw, dbgBnNeed; u16 q, d = 0; for (q = 0; q < BOSSN_MAXCLS; q++) d += n[q]; dbgBnDraw = d; dbgBnNeed = curN; }
+#endif
     return TRUE;
 }
 

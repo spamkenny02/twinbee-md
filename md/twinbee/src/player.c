@@ -1,6 +1,7 @@
 #include "player.h"
 #include "option.h"
 #include "mus.h"
+#include "enemy.h"
 #include "resources.h"
 
 PlayerState players[2];
@@ -56,17 +57,15 @@ static void createSprites(void)
     V.sShot2 = add(&spr_shot, PAL3, 3);
     V.sSide0 = add(&spr_shot, PAL3, 3);
     V.sSide1 = add(&spr_shot, PAL3, 3);
-    V.sC1L = add(&spr_c1, PAL2, 3);
-    V.sC1R = add(&spr_c1, PAL2, 3);
-    V.sC2L = add(&spr_c2s, PAL2, 3);
-    V.sC2M = add(&spr_c2m, PAL2, 3);
-    V.sC2R = add(&spr_c2s, PAL2, 3);
-    V.sC2T = add(&spr_c2t, PAL2, 3);
+    // tir chargé : les 6 sprites (9 sprites matériels) ne servent que pendant la charge,
+    // on les crée/libere à la demande pour laisser de la place aux ennemis E2
+    V.sC1L = V.sC1R = V.sC2L = V.sC2M = V.sC2R = V.sC2T = NULL;
     V.sDead0 = add(&spr_ex0, PAL2, 0);
     V.sDead = add(&spr_ex, PAL2, 0);
+#ifdef DBG_SPR
+    { extern volatile u16 dbgUsedPlayer, dbgObjPlayer; dbgUsedPlayer = SPR_getUsedVDPSprite(); dbgObjPlayer = SPR_getNumActiveSprite(); }
+#endif
     SPR_setHFlip(V.sArmR, TRUE);
-    SPR_setHFlip(V.sC1R, TRUE);
-    SPR_setHFlip(V.sC2R, TRUE);
     SPR_setVisibility(V.sBody, VISIBLE);
     SPR_setVisibility(V.sArmL, VISIBLE);
     SPR_setVisibility(V.sArmR, VISIBLE);
@@ -245,6 +244,37 @@ static void updateShots(u16 joy, u16 frame)
     P.shotCooldown = SHOT_COOLDOWN;
 }
 
+// alloue/libere les sprites du tir chargé selon le niveau en cours
+static void chargeSprites(s16 lvl)
+{
+    if (lvl)
+    {
+        if (!V.sC1L)
+        {
+            ENEMY_trimSprites(2);
+            V.sC1L = add(&spr_c1, PAL2, 3);
+            V.sC1R = add(&spr_c1, PAL2, 3);
+            if (V.sC1R) SPR_setHFlip(V.sC1R, TRUE);
+        }
+        if ((lvl >= 2) && !V.sC2L)
+        {
+            ENEMY_trimSprites(4);
+            V.sC2L = add(&spr_c2s, PAL2, 3);
+            V.sC2M = add(&spr_c2m, PAL2, 3);
+            V.sC2R = add(&spr_c2s, PAL2, 3);
+            V.sC2T = add(&spr_c2t, PAL2, 3);
+            if (V.sC2R) SPR_setHFlip(V.sC2R, TRUE);
+        }
+        return;
+    }
+    if (V.sC1L) { SPR_releaseSprite(V.sC1L); V.sC1L = NULL; }
+    if (V.sC1R) { SPR_releaseSprite(V.sC1R); V.sC1R = NULL; }
+    if (V.sC2L) { SPR_releaseSprite(V.sC2L); V.sC2L = NULL; }
+    if (V.sC2M) { SPR_releaseSprite(V.sC2M); V.sC2M = NULL; }
+    if (V.sC2R) { SPR_releaseSprite(V.sC2R); V.sC2R = NULL; }
+    if (V.sC2T) { SPR_releaseSprite(V.sC2T); V.sC2T = NULL; }
+}
+
 static void drawShots(u16 frame)
 {
     const u16 flash = (!(frame & 1) && (((frame + 10) & 15) < 8)) ? 1 : 0;   // alternance des 2 palettes PCE
@@ -270,15 +300,16 @@ static void drawShots(u16 frame)
         else SPR_setVisibility(V.sHalo, HIDDEN);
     }
 
-    SPR_setVisibility(V.sC1L, (P.chargedLevel == 1) ? VISIBLE : HIDDEN);
-    SPR_setVisibility(V.sC1R, (P.chargedLevel == 1) ? VISIBLE : HIDDEN);
-    if (P.chargedLevel == 1)
+    chargeSprites(P.chargedLevel);
+    if (V.sC1L) SPR_setVisibility(V.sC1L, (P.chargedLevel == 1) ? VISIBLE : HIDDEN);
+    if (V.sC1R) SPR_setVisibility(V.sC1R, (P.chargedLevel == 1) ? VISIBLE : HIDDEN);
+    if ((P.chargedLevel == 1) && V.sC1L && V.sC1R)
     {
         SPR_setFrame(V.sC1L, flash); SPR_setFrame(V.sC1R, flash);
         place(V.sC1L, P.chargedX - 16, P.chargedY);
         place(V.sC1R, P.chargedX, P.chargedY);
     }
-    if (P.chargedLevel == 2)
+    if ((P.chargedLevel == 2) && V.sC2L && V.sC2M && V.sC2R && V.sC2T)
     {
         const s16 y = P.chargedY;
         // les trois colonnes de 64 px sortent à y < -62, la traîne à y+64 < -16 (comme sur PCE)
@@ -294,8 +325,10 @@ static void drawShots(u16 frame)
     }
     else
     {
-        SPR_setVisibility(V.sC2L, HIDDEN); SPR_setVisibility(V.sC2M, HIDDEN);
-        SPR_setVisibility(V.sC2R, HIDDEN); SPR_setVisibility(V.sC2T, HIDDEN);
+        if (V.sC2L) SPR_setVisibility(V.sC2L, HIDDEN);
+        if (V.sC2M) SPR_setVisibility(V.sC2M, HIDDEN);
+        if (V.sC2R) SPR_setVisibility(V.sC2R, HIDDEN);
+        if (V.sC2T) SPR_setVisibility(V.sC2T, HIDDEN);
     }
 }
 
@@ -483,7 +516,7 @@ void PLAYER_draw(s16 n)
         const bool have = V.trailOn;
         for (i = 0; i < 3; i++)
         {
-            if (have && !V.sOrb[i]) V.sOrb[i] = add(playerCur ? &spr_orb2 : &spr_orb, PAL2, 2);
+            if (have && !V.sOrb[i]) { ENEMY_trimSprites(1); V.sOrb[i] = add(playerCur ? &spr_orb2 : &spr_orb, PAL2, 2); }
             if (!have && V.sOrb[i]) { SPR_releaseSprite(V.sOrb[i]); V.sOrb[i] = NULL; }
             if (!V.sOrb[i]) continue;
             SPR_setVisibility(V.sOrb[i], show ? VISIBLE : HIDDEN);
@@ -506,7 +539,9 @@ void PLAYER_draw(s16 n)
             if (want)
             {   // le second sprite partage les tuiles du premier (même image, seul le retournement change)
                 const SpriteDefinition* def = (want == 1) ? &spr_bar_big : &spr_bar_small;
-                Sprite* a = SPR_addSpriteSafe(def, 0, -64, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
+                Sprite* a;
+                ENEMY_trimSprites(2);
+                a = SPR_addSpriteSafe(def, 0, -64, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
                 Sprite* b = NULL;
                 if (a)
                 {

@@ -69,6 +69,7 @@ static s16 prevPlayerX[2];                 // x du joueur à la frame précéden
 static s16 shownCharge[2];
 
 static Sprite *sCloud[MAX_CLOUDS], *sBell[MAX_BELLS], *sPop[MAX_POPUPS], *sImp[4];
+static u8 cloudsFreed;                  // 1 : nuages retirés pour le combat de boss (remis à 0 à chaque stage)
 
 static s16 camY(void) { return (mapH - PLAYFIELD_H) - stage.scroll; }
 
@@ -84,6 +85,9 @@ static void applyPaletteEvents(s16 row)
 static Sprite* add(const SpriteDefinition* def, u16 pal, u16 depth)
 {
     Sprite* s = SPR_addSprite(def, 0, -64, TILE_ATTR(pal, FALSE, FALSE, FALSE));
+#ifdef DBG_SPR
+    { extern volatile u16 dbgNullSpr; if (!s) dbgNullSpr++; }
+#endif
     SPR_setDepth(s, depth);
     SPR_setVisibility(s, HIDDEN);
     return s;
@@ -224,13 +228,17 @@ void STAGE_init(void)
     PAL_setColors(32, spr_body.palette->data, 16, CPU);
     PAL_setColors(48, hud_image.palette->data, 16, CPU);
 
-    for (i = 0; i < MAX_CLOUDS; i++) sCloud[i] = add(&spr_cloud, PAL3, 6);
+    for (i = 0; i < MAX_CLOUDS; i++) sCloud[i] = NULL;   // alloués seulement quand un nuage apparaît
+    cloudsFreed = 0;                                      // sinon les nuages restaient absents après le boss du stage 1
     for (i = 0; i < MAX_BELLS; i++) sBell[i] = add(&spr_bell, PAL2, 4);
     for (i = 0; i < MAX_POPUPS; i++) sPop[i] = add(&spr_pop500, PAL2, 3);
     sImp[0] = add(&spr_imp, PAL3, 3);
     sImp[1] = add(&spr_imp, PAL3, 3);
     sImp[2] = add(&spr_imp, PAL3, 3);
     sImp[3] = add(&spr_imp, PAL3, 3);
+#ifdef DBG_SPR
+    { extern volatile u16 dbgUsedStage, dbgObjStage; dbgUsedStage = SPR_getUsedVDPSprite(); dbgObjStage = SPR_getNumActiveSprite(); }
+#endif
     ENEMY_init();
 
     stageClearTimer = 0;
@@ -412,14 +420,25 @@ void STAGE_update(void)
         cloudFy[i] += cloudSpeed[i];
         stage.cloudY[i] = cloudFy[i] >> 8;
         cloudAge[i]++;
-        if (stage.cloudY[i] >= CLOUD_EXIT_Y) stage.cloudOn[i] = FALSE;
+        if (stage.cloudY[i] >= CLOUD_EXIT_Y)
+        {
+            stage.cloudOn[i] = FALSE;
+            if (sCloud[i]) { SPR_releaseSprite(sCloud[i]); sCloud[i] = NULL; }   // le sprite ne sert plus
+        }
     }
     while ((nextCloud < cloudN) && (cloudTab[nextCloud].frame <= stage.frame))
     {
         const CloudSpawn* c = &cloudTab[nextCloud++];
+        if (cloudsFreed) continue;                      // combat de boss : les nuages restent retirés
         for (i = 0; i < MAX_CLOUDS; i++)
         {
             if (stage.cloudOn[i]) continue;
+            if (!sCloud[i])
+            {
+                sCloud[i] = SPR_addSprite(&spr_cloud, 0, -64, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
+                if (sCloud[i]) { SPR_setDepth(sCloud[i], 6); SPR_setVisibility(sCloud[i], HIDDEN); }
+            }
+            if (!sCloud[i]) continue;                   // plus de place : nuage ignoré
             stage.cloudOn[i] = TRUE; stage.cloudBell[i] = TRUE;
             stage.cloudX[i] = c->x;
             cloudFy[i] = ((s32) c->y << 8) + ((c->frame >= 0) ? c->speed : 0);     // frame -1 : nuage déjà présent au début
@@ -537,11 +556,10 @@ void STAGE_eraseBoss(void)
 }
 
 // libère les sprites de nuages (VRAM réutilisée par le boss)
-static u8 cloudsFreed;
 void STAGE_releaseClouds(void)
 {
     s16 i;
-    for (i = 0; i < MAX_CLOUDS; i++) { SPR_releaseSprite(sCloud[i]); stage.cloudOn[i] = 0; }
+    for (i = 0; i < MAX_CLOUDS; i++) { if (sCloud[i]) { SPR_releaseSprite(sCloud[i]); sCloud[i] = NULL; } stage.cloudOn[i] = 0; }
     cloudsFreed = 1;
 }
 
@@ -553,6 +571,7 @@ void STAGE_draw(void)
 
     for (i = 0; i < MAX_CLOUDS; i++)
     {
+        if (!sCloud[i]) continue;
         SPR_setVisibility(sCloud[i], stage.cloudOn[i] ? VISIBLE : HIDDEN);
         if (!stage.cloudOn[i]) continue;
         SPR_setFrame(sCloud[i], (cloudAge[i] >> 4) & 1);

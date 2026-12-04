@@ -47,5 +47,6 @@ bool ENEMY_hitByShot(s16 shotX, s16 shotY);     // coordonnées sprite du tir ; 
 s16 ENEMY_hitByCharged(s16 cx, s16 cy, s16 hw, s16 hh);  // renvoie le nombre d'ennemis détruits
 void ENEMY_bombPress(s16 px, s16 py, s16 owner);          // bouton bombe : lance une bombe (2 en vol au maximum)
 void ENEMY_draw(void);
+void ENEMY_trimSprites(s16 n);       // libère n sprites E2 pour faire de la place aux sprites du joueur
 
 #endif

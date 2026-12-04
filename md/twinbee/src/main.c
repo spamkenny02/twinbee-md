@@ -17,6 +17,12 @@
 
 u16 gameFrame;
 static s16 credits;                       // continues restants
+#ifdef DBG_SPR
+volatile u16 dbgSprActive, dbgSprUsed, dbgSprVram, dbgE2Pieces, dbgE2Drop, dbgNullSpr, dbgNullE2;
+volatile u16 dbgE2Miss, dbgE2Spawn;
+volatile u16 dbgBnDraw, dbgBnNeed;
+volatile u16 dbgUsedStage, dbgObjStage, dbgUsedEnemy, dbgObjEnemy, dbgUsedPlayer, dbgObjPlayer, dbgNullPlayer;
+#endif
 
 static void drawScoreRow(const char* label, u32 v, u16 y)
 {
@@ -290,6 +296,11 @@ int main(bool hard)
         PLAYER_draw(0);
         if (players[1].active) PLAYER_draw(1);
         STAGE_draw();
+#ifdef DBG_SPR
+        dbgSprActive = SPR_getNumActiveSprite();
+        dbgSprUsed = SPR_getUsedVDPSprite();
+        dbgSprVram = SPR_getFreeVRAM();
+#endif
         SPR_update();
         SYS_doVBlankProcess();
         STAGE_afterVBlank();
